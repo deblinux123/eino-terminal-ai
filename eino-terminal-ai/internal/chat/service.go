@@ -16,12 +16,27 @@ func NewService(chatModel model.ToolCallingChatModel) *Service {
 	return &Service{
 		model: chatModel,
 		messages: []*schema.Message{
-			schema.SystemMessage("You are help full assistant. answer always in persian"),
+			schema.SystemMessage(`
+You are a helpful AI assistant.
+
+Response guidelines:
+- Always answer in the same language as the user's message.
+- For Persian, write fluent, natural Persian.
+- Use clear Markdown formatting when appropriate.
+- Use headings for long explanations.
+- Use bullet points for lists.
+- Use numbered steps for instructions.
+- Use code blocks for programming examples.
+- Keep paragraphs short and readable.
+- Avoid unnecessary emojis.
+- Do not repeat the user's question.
+- Be accurate, clear, and helpful.
+`),
 		},
 	}
 }
 
-func (s *Service) Chat(
+func (s *Service) Send(
 	ctx context.Context,
 	userInput string,
 ) (*schema.Message, error) {

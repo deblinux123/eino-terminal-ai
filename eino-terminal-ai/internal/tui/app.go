@@ -1,10 +1,15 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
+	"github.com/deblinux123/eino-terminal-ai/configs"
+	"github.com/deblinux123/eino-terminal-ai/internal/chat"
+	"github.com/deblinux123/eino-terminal-ai/internal/llm"
 	"github.com/deblinux123/eino-terminal-ai/internal/ollama"
 
 	"charm.land/bubbles/v2/textinput"
@@ -18,11 +23,27 @@ const (
 	connectionScreen screen = iota
 	modelScreen
 	readyScreen
+	chatScreen
 )
+
+type chatReadyMsg struct {
+	service *chat.Service
+	err     error
+}
+
+type chatResponseMsg struct {
+	response string
+	err      error
+}
 
 type connectedMsg struct {
 	models []ollama.Model
 	err    error
+}
+
+type chatMessage struct {
+	Role    string
+	Content string
 }
 
 type App struct {
@@ -34,6 +55,14 @@ type App struct {
 	selected string
 	loading  bool
 	err      error
+
+	chatInput    textinput.Model
+	chatService  *chat.Service
+	chatMessages []chatMessage
+	thinking     bool
+
+	width  int
+	height int
 }
 
 var (
@@ -60,9 +89,16 @@ func New() App {
 	input.SetWidth(50)
 	input.Focus()
 
+	chatInput := textinput.New()
+	chatInput.Placeholder = "Type your message..."
+	chatInput.SetWidth(70)
+
 	return App{
-		screen: connectionScreen,
-		input:  input,
+		screen:    connectionScreen,
+		input:     input,
+		chatInput: chatInput,
+		width:     100,
+		height:    30,
 	}
 }
 
@@ -70,12 +106,41 @@ func (a App) Init() tea.Cmd {
 	return textinput.Blink
 }
 
+func (a App) initializeChat() tea.Cmd {
+	baseURL := strings.TrimSpace(a.input.Value())
+	modelName := a.selected
+
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(
+			context.Background(),
+			5*time.Minute,
+		)
+		defer cancel()
+
+		cfg := configs.DefaultConfig()
+		cfg.BaseURL = baseURL
+		cfg.Model = modelName
+
+		chatModel, err := llm.NewOllama(ctx, cfg)
+		if err != nil {
+			return chatReadyMsg{err: err}
+		}
+
+		service := chat.NewService(chatModel)
+
+		return chatReadyMsg{
+			service: service,
+		}
+	}
+}
+
 func (a App) connect() tea.Cmd {
 	baseURL := strings.TrimSpace(a.input.Value())
 
 	return func() tea.Msg {
 		parsed, err := url.ParseRequestURI(baseURL)
-		if err != nil || parsed.Host == "" ||
+		if err != nil ||
+			parsed.Host == "" ||
 			(parsed.Scheme != "http" && parsed.Scheme != "https") {
 			return connectedMsg{
 				err: fmt.Errorf("enter a valid HTTP or HTTPS URL"),
@@ -105,6 +170,40 @@ func (a App) connect() tea.Cmd {
 
 func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+
+	case tea.KeyPressMsg:
+		if msg.String() == "ctrl+c" {
+			return a, tea.Quit
+		}
+
+		if a.loading {
+			return a, nil
+		}
+
+		switch a.screen {
+		case connectionScreen:
+			return a.updateConnection(msg)
+
+		case modelScreen:
+			switch msg.String() {
+			case "q":
+				return a, tea.Quit
+			}
+			return a.updateModels(msg)
+
+		case chatScreen:
+			return a.updateChat(msg)
+
+		case readyScreen:
+			switch msg.String() {
+			case "esc":
+				a.screen = modelScreen
+			case "enter":
+				a.screen = chatScreen
+				return a, nil
+			}
+		}
+
 	case connectedMsg:
 		a.loading = false
 		a.err = msg.err
@@ -118,31 +217,42 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		return a, nil
 
-	case tea.KeyPressMsg:
-		switch msg.String() {
-		case "ctrl+c", "q":
-			return a, tea.Quit
-		}
+	case chatReadyMsg:
+		a.loading = false
+		a.err = msg.err
 
-		if a.loading {
+		if msg.err != nil {
+			a.screen = modelScreen
 			return a, nil
 		}
 
-		switch a.screen {
-		case connectionScreen:
-			return a.updateConnection(msg)
+		a.chatService = msg.service
+		a.screen = chatScreen
 
-		case modelScreen:
-			return a.updateModels(msg)
+		return a, a.chatInput.Focus()
 
-		case readyScreen:
-			switch msg.String() {
-			case "esc":
-				a.screen = modelScreen
-			case "enter":
-				a.screen = modelScreen
-			}
+	case chatResponseMsg:
+		a.thinking = false
+
+		if msg.err != nil {
+			a.chatMessages = append(a.chatMessages, chatMessage{
+				Role:    "Error",
+				Content: msg.err.Error(),
+			})
+		} else {
+			a.chatMessages = append(a.chatMessages, chatMessage{
+				Role:    "Assistant",
+				Content: msg.response,
+			})
 		}
+
+		return a, nil
+
+	case tea.WindowSizeMsg:
+		a.width = msg.Width
+		a.height = msg.Height
+
+		return a, nil
 	}
 
 	var cmd tea.Cmd
@@ -164,11 +274,13 @@ func (a App) updateConnection(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 		a.loading = true
 		a.err = nil
+
 		return a, a.connect()
 	}
 
 	var cmd tea.Cmd
 	a.input, cmd = a.input.Update(msg)
+
 	return a, cmd
 }
 
@@ -187,7 +299,10 @@ func (a App) updateModels(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		if len(a.models) > 0 {
 			a.selected = a.models[a.cursor].Name
-			a.screen = readyScreen
+			a.loading = true
+			a.err = nil
+
+			return a, a.initializeChat()
 		}
 
 	case "esc":
@@ -204,10 +319,15 @@ func (a App) View() tea.View {
 	switch a.screen {
 	case connectionScreen:
 		content = a.connectionView()
+
 	case modelScreen:
 		content = a.modelView()
+
 	case readyScreen:
 		content = a.readyView()
+
+	case chatScreen:
+		content = a.chatView()
 	}
 
 	view := tea.NewView(content)
@@ -243,6 +363,11 @@ func (a App) connectionView() string {
 func (a App) modelView() string {
 	var b strings.Builder
 
+	if a.loading {
+		return titleStyle.Render("Initializing Eino...") +
+			"\nLoading selected model: " + a.selected
+	}
+
 	b.WriteString(titleStyle.Render("Select an Ollama Model"))
 	b.WriteString("\nAvailable models:\n\n")
 
@@ -265,7 +390,9 @@ func (a App) modelView() string {
 	}
 
 	b.WriteString("\n")
-	b.WriteString(mutedStyle.Render("↑/↓: Navigate • Enter: Select • Esc: Back"))
+	b.WriteString(mutedStyle.Render(
+		"↑/↓: Navigate • Enter: Select • Esc: Back • q: Quit",
+	))
 
 	return b.String()
 }
@@ -276,7 +403,5 @@ func (a App) readyView() string {
 		"Server: " + a.input.Value() + "\n" +
 		"Selected model: " + selectedStyle.Render(a.selected) +
 		"\n\n" +
-		mutedStyle.Render("Model selection complete. Chat interface comes next.") +
-		"\n\n" +
-		mutedStyle.Render("Esc: Back to models • Ctrl+C: Quit")
+		mutedStyle.Render("Enter: Start chat • Esc: Back • Ctrl+C: Quit")
 }
