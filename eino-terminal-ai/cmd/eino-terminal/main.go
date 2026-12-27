@@ -14,7 +14,7 @@ func main() {
 	program := tea.NewProgram(app)
 
 	if _, err := program.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "Application error:", err)
+		fmt.Fprintf(os.Stderr, "Application error: %v\n", err)
 		os.Exit(1)
 	}
 }
