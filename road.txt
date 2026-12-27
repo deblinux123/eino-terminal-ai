@@ -1,0 +1,48 @@
+مسیر ۳۰ جلسه‌ای
+1. بخش اول: Eino Fundamentals
+   
+   جلسات ۱ تا ۵
+   - ChatModel و Ollama
+   - Message و Prompt
+   - Streaming
+   - Agent و Runner
+   - Memory و Session
+2. بخش دوم: Agent Development
+   
+   جلسات ۶ تا ۱۰
+   - Custom Tools
+   - Tool Calling
+   - ReAct Agent
+   - ChatModelAgent
+   - MCP Integration
+3. بخش سوم: Agent Orchestration
+   
+   جلسات ۱۱ تا ۱۵
+   - Chain
+   - Graph
+   - State Management
+   - Conditional Routing
+   - Parallel Execution
+4. بخش چهارم: Advanced Agentic AI
+   
+   جلسات ۱۶ تا ۲۰
+   - Multi-Agent
+   - Supervisor Agent
+   - Planner / Executor
+   - Human-in-the-loop
+   - Middleware و Callbacks
+5. بخش پنجم: RAG & Knowledge Agents
+   
+   جلسات ۲۱ تا ۲۵
+   - Embeddings
+   - Document Processing
+   - Qdrant Retriever
+   - Hybrid RAG
+   - RAG Agent
+6. بخش ششم: Production Projects
+   
+   جلسات ۲۶ تا ۳۰
+   - Fiber API
+   - Redis و PostgreSQL
+   - Docker
+   - Monitoring و Evaluation
